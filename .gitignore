@@ -1,0 +1,26 @@
+# RouterOS backups and private exports
+*.backup
+*.rsc.backup
+*.autosupout.rif
+autosupout.rif
+
+# Credentials, private keys and VPN client configs
+*.pem
+*.key
+*.p12
+*.pfx
+wg-*.conf
+wireguard-*.conf
+secrets.*
+.env
+
+# Logs and local OS files
+*.log
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Editor / temporary files
+*.swp
+*.swo
+*~
