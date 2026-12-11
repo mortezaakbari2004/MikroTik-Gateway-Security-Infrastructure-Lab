@@ -97,4 +97,4 @@ add name="[REDACTED_HOTSPOT_USER_USERNAME]" profile=prof-Standard-User \
 /ip service
 set ftp disabled=yes
 set telnet disabled=yes
-set winbox available-from=192.168.32.0/24
+set winbox disabled=yes
