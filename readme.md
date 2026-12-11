@@ -1,65 +1,68 @@
-🌐 **Language / زبان:** **English** | [فارسی](README.fa.md)
-
 # MikroTik Gateway, Security & Infrastructure Lab
 
-A hands-on enterprise edge router lab built on **MikroTik Cloud Hosted Router (CHR, RouterOS v7.24.8)** inside **VMware Workstation Pro**. The lab implements segmented WAN/LAN routing, DHCP/DNS services, Source NAT, IEEE 802.1Q VLAN isolation, Wi-Fi Wave2 security profiles, a captive-portal Hotspot, stateful firewall rules, Layer 7 content filtering, PCQ Queue Tree bandwidth management, and encrypted remote administration over **WireGuard**.
+**Language:** English | [فارسی](readme_fa.md)
 
----
+A practical MikroTik Cloud Hosted Router (CHR) lab built with **RouterOS 7.24.8** in **VMware Workstation Pro**. The project documents a small WAN/LAN gateway, DHCP, a Hotspot captive portal, a guest VLAN interface, basic firewall rules, PCQ/Queue Tree experiments, Wi-Fi security profiles, and remote administration through WireGuard.
 
-## Architecture & Network Topology
+> **Accuracy note:** This repository documents a learning lab, not a production-ready or fully security-audited network. Some items are configuration experiments or templates. The limitations below are important: creating a VLAN interface alone does not provide complete Layer-2 VLAN isolation; Wi-Fi profiles do not create a physical wireless access point on CHR; and the current firewall rules do not implement complete inter-VLAN or guest isolation.
+
+## Contents
+
+- [Topology](#topology)
+- [Addressing](#addressing)
+- [Repository structure](#repository-structure)
+- [Requirements](#requirements)
+- [Implemented configuration](#implemented-configuration)
+- [Verification](#verification)
+- [Security notes and limitations](#security-notes-and-limitations)
+- [Future work](#future-work)
+
+## Topology
+
+The VMware screenshot shows two virtual network adapters: the WAN adapter uses VMware NAT and the second adapter connects to a LAN Segment. The CHR uses the first interface as its WAN uplink and the second as its LAN bridge port. WireGuard provides a separate routed management path for the mobile peer.
 
 ```text
-                        [ External Internet / Host Wi-Fi ]
-                                        │
-                                (VMnet0 - Bridged)
-                                        │
-                              ┌─────────┴─────────┐
-                              │  ether1-Uplink    │
-                              │  (DHCP Client)    │
-                              └─────────┬─────────┘
-                                        │
-  ┌─────────────────────────────────────┼─────────────────────────────────────┐
-  │                       MikroTik CHR (RouterOS v7.24.8)                     │
-  │                                     │                                     │
-  │  ┌──────────────────────┐   ┌───────┴────────┐   ┌─────────────────────┐  │
-  │  │      wg-Server       │   │   bridge-LAN   │   │    ether3-Mgmt      │  │
-  │  │   10.10.10.1/29      │   │ 192.168.10.1/29│   │ (Out-of-Band Mgmt)  │  │
-  │  │   UDP Port: 13231    │   │ + Hotspot      │   └─────────────────────┘  │
-  │  └──────────┬───────────┘   └───────┬────────┘                            │
-  │             │                       │                                     │
-  │             │               ┌───────┴────────┐                            │
-  │             │               │  vlan10-Guest  │                            │
-  │             │               │ 192.168.20.1/29│                            │
-  │             │               └───────┬────────┘                            │
-  └─────────────┼───────────────────────┼─────────────────────────────────────┘
-                │                       │
-        (Encrypted Tunnel)       (LAN Segment)
-                │                       │
-      ┌─────────┴─────────┐   ┌─────────┴─────────┐
-      │   iOS Client      │   │  Windows Client   │
-      │   10.10.10.2/32   │   │  192.168.10.x/29  │
-      │   (WebFig Access) │   │  (Internal LAN)   │
-      └───────────────────┘   └───────────────────┘
+                 Internet
+                    |
+             VMware NAT network
+                    |
+             ether1-Uplink
+                    |
+          +---------+----------+
+          |    MikroTik CHR    |
+          |   RouterOS 7.24.8  |
+          |                    |
+          | bridge-LAN         |---- ether2-LAN
+          | 192.168.10.1/29    |       LAN Segment
+          |                    |
+          | vlan10-Guest       |       VLAN ID 10
+          | 192.168.20.1/29    |       (tagged traffic required)
+          |                    |
+          | wg-Server          |---- WireGuard mobile peer
+          | 10.10.10.1/29      |       10.10.10.2/32
+          +--------------------+
 ```
 
-### Infrastructure & Addressing Plan
+## Addressing
 
-| Interface / Network | Type | Subnet | Router IP | DHCP Pool | Role & Purpose |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **`ether1-Uplink`** | Physical (WAN) | DHCP | Dynamic | — | External internet uplink (`VMnet0` Bridged) |
-| **`bridge-LAN`** | Bridge (LAN) | `192.168.10.0/29` | `192.168.10.1` | `192.168.10.2 - 192.168.10.6` | Internal workstation LAN & Hotspot gateway |
-| **`vlan10-Guest`** | VLAN (ID `10`) | `192.168.20.0/29` | `192.168.20.1` | `192.168.20.2 - 192.168.20.6` | Segmented guest network |
-| **`wg-Server`** | WireGuard VPN | `10.10.10.0/29` | `10.10.10.1` | Static (`10.10.10.2/32`) | Encrypted remote management tunnel |
-| **`ether3-Mgmt`** | Physical (Mgmt) | — | L2 / Reserved | — | Out-of-band management interface |
+| Interface / network | Addressing | Purpose |
+|---|---|---|
+| `ether1-Uplink` | DHCP client | WAN uplink through VMware NAT |
+| `bridge-LAN` | `192.168.10.1/29` | Internal LAN gateway |
+| `vlan10-Guest` | `192.168.20.1/29` | VLAN interface, VLAN ID 10 |
+| `wg-Server` | `10.10.10.1/29` | WireGuard tunnel gateway |
+| WireGuard peer | `10.10.10.2/32` | Mobile client address |
 
----
+DHCP pools currently defined:
+- LAN: `192.168.10.2–192.168.10.6`
+- Guest VLAN: `192.168.20.2–192.168.20.6`
 
-## Repository Structure
+## Repository structure
 
 ```text
 MikroTik-Gateway-Security-Infrastructure-Lab/
-├── README.md
-├── README.fa.md
+├── readme.md
+├── readme_fa.md
 ├── .gitignore
 ├── configs/
 │   └── mikrotik-chr-final-sanitized.rsc
@@ -86,266 +89,133 @@ MikroTik-Gateway-Security-Infrastructure-Lab/
     └── 20-vpn-wireguard-client-webfig.jpg
 ```
 
-> **Configuration Note:** `configs/mikrotik-chr-final-sanitized.rsc` is a sanitized export generated from RouterOS `7.24.8` where system identifiers and cryptographic keys have been replaced with placeholders (`<REDACTED>`) for safe public reference.
+The configuration file is a sanitized reference export. The WireGuard peer public key is intentionally replaced with a placeholder. Replace it with the actual client public key before importing the peer entry. Never publish private keys, passwords, backup files, or unredacted exports.
 
----
+## Requirements
 
-## Implementation Stages
+- VMware Workstation Pro
+- MikroTik CHR with RouterOS 7.24.8 (the documented lab version)
+- A WAN virtual adapter connected to VMware NAT
+- A second virtual adapter connected to the lab LAN Segment
+- Winbox or RouterOS terminal
+- A WireGuard client for remote tunnel testing
 
-### Stage 1: Interface Naming, Bridge & IP Addressing
+## Implemented configuration
 
-Standardized physical interface names, mapped VMware virtual adapters, bridged `ether2-LAN` into `bridge-LAN`, configured the WAN DHCP client, and assigned compact `/29` subnets to minimize broadcast overhead.
+### 1. Interfaces, bridge, and IP addressing
 
-```routeros
-/interface bridge
-add name=bridge-LAN
+The configuration names the WAN and LAN interfaces, adds the LAN interface to `bridge-LAN`, and assigns gateway addresses to the LAN, VLAN interface, and WireGuard interface.
 
-/interface ethernet
-set [ find default-name=ether1 ] comment="Uplink to Host/Internet" disable-running-check=no name=ether1-Uplink
-set [ find default-name=ether2 ] disable-running-check=no name=ether2-LAN
-set [ find default-name=ether3 ] disable-running-check=no name=ether3-Mgmt
+Relevant screenshot: `screenshots/01-vmware-network-adapters.png`, `04-lan-bridge-ports.png`.
 
-/interface bridge port
-add bridge=bridge-LAN interface=ether2-LAN
+### 2. DHCP and DNS
 
-/ip dhcp-client
-add interface=ether1-Uplink name=ether1-Uplink
+Two DHCP pools and servers are present: one for the LAN bridge and one for the VLAN interface. The exported DNS setting points to the router address. DNS forwarding and firewall permissions should be validated on the running router before relying on client name resolution.
 
-/ip address
-add address=192.168.10.1/29 interface=bridge-LAN network=192.168.10.0
-add address=192.168.20.1/29 comment=VLAN interface=vlan10-Guest network=192.168.20.0
-add address=10.10.10.1/29 comment="WireGuard VPN Subnet (/29)" interface=wg-Server network=10.10.10.0
-```
+Relevant screenshot: `screenshots/05-lan-ip-dhcp-server.png`.
 
-* **Verification Screenshots:**
-  * `screenshots/01-vmware-network-adapters.png`
-  * `screenshots/02-wan-dhcp-client.png`
-  * `screenshots/03-wan-ping-verification.png`
-  * `screenshots/04-lan-bridge-ports.png`
+### 3. WAN NAT
 
----
+A source NAT masquerade rule translates outbound traffic leaving `ether1-Uplink`.
 
-### Stage 2: DHCP Servers & Local DNS
+Relevant screenshot: `screenshots/10-firewall-nat-masquerade.png`.
 
-Configured independent DHCP pools and servers for both `bridge-LAN` (with a 10-minute lease time for dynamic lab testing) and `vlan10-Guest`, pointing clients to the router as their DNS resolver.
+### 4. VLAN and Wi-Fi profiles
 
-```routeros
-/ip pool
-add name=dhcp_pool0 ranges=192.168.10.2-192.168.10.6
-add name=dhcp_pool1 ranges=192.168.20.2-192.168.20.6
+The export creates `vlan10-Guest` with VLAN ID 10 on `bridge-LAN`. It also defines WPA2/WPA3 wireless security and Wi-Fi configuration profiles.
 
-/ip dhcp-server
-add address-pool=dhcp_pool0 interface=bridge-LAN lease-time=10m name=dhcp1
-add address-pool=dhcp_pool1 interface=vlan10-Guest name=dhcp2
+**Important:** The export does not include bridge VLAN filtering, a bridge VLAN membership table, or port PVID/ingress-filtering settings. Therefore, this must not be described as fully enforced VLAN segmentation. The Wi-Fi objects are configuration profiles only; CHR does not provide a physical wireless radio.
 
-/ip dhcp-server network
-add address=192.168.10.0/29 dns-server=192.168.10.1 gateway=192.168.10.1
-add address=192.168.20.0/29 dns-server=192.168.20.1 gateway=192.168.20.1
+Relevant screenshots: `screenshots/06-virtual-wifi-config.png`, `screenshots/16-vlan-segmentation.png`.
 
-/ip dns
-set servers=192.168.10.1
-```
+### 5. Hotspot
 
-* **Verification Screenshot:** `screenshots/05-lan-ip-dhcp-server.png`
+A Hotspot server is configured on `bridge-LAN`, using the `login.lab.local` DNS name and a per-user rate-limit profile.
 
----
+Relevant screenshots: `screenshots/07-hotspot-server.png`, `08-hotspot-user-profiles.png`, `09-hotspot-users.png`.
 
-### Stage 3: Source NAT (WAN Masquerade)
+### 6. Firewall
 
-Configured dynamic Source NAT on `ether1-Uplink` to provide outbound internet connectivity for internal subnets.
+The current export contains input rules for established/related traffic, invalid packets, the WireGuard UDP listener, WebFig over the WireGuard interface, and unsolicited WAN traffic. A Layer 7 forward rule is also present in the original lab configuration.
 
-```routeros
-/ip firewall nat
-add action=masquerade chain=srcnat comment="LAN to WAN Internet Sharing (Masquerade)" out-interface=ether1-Uplink
-```
+These rules are not a complete production firewall: LAN DHCP/DNS allowances, a final input drop policy, and explicit guest-to-LAN isolation must be reviewed and tested before deployment.
 
-* **Verification Screenshot:** `screenshots/10-firewall-nat-masquerade.png`
+Relevant screenshots: `screenshots/12-firewall-filter-security.png`, `screenshots/19-vpn-wireguard-firewall.png`.
 
----
+### 7. Layer 7 experiment
 
-### Stage 4: VLAN Segmentation & Wireless Security Profiles
+The repository includes a Layer 7 pattern intended to match social-media hostnames. It is retained as a learning experiment, not a dependable content-control feature. Modern HTTPS, encrypted DNS, and QUIC can prevent reliable hostname inspection, and Layer 7 matching can impose significant CPU and connection-tracking overhead.
 
-Created an IEEE 802.1Q VLAN interface (`vlan10-Guest`, VLAN ID `10`) on `bridge-LAN` alongside WPA2/WPA3-PSK wireless security and AP configuration templates.
+Relevant screenshot: `screenshots/13-firewall-layer7-filter.png`.
 
-```routeros
-/interface vlan
-add comment="Guest Network VLAN 10" interface=bridge-LAN name=vlan10-Guest vlan-id=10
+### 8. Service hardening
 
-/interface wifi security
-add authentication-types=wpa2-psk,wpa3-psk disabled=no name=sec-profile-LAN
+The export disables FTP and Telnet and restricts Winbox to an address range. Verify that the allowed range matches an actually configured trusted management network before applying the configuration; otherwise, administrative access may be blocked. SSH and WebFig exposure should also be reviewed.
 
-/interface wifi configuration
-add disabled=no mode=ap name=cfg-LAN-WiFi security=sec-profile-LAN \
-  security.authentication-types=wpa2-psk,wpa3-psk ssid=MikroTik-Lab-WiFi
-```
+Relevant screenshot: `screenshots/14-ip-services-hardening.png`, `screenshots/15-system-users-hardening.png`.
 
-* **Verification Screenshots:**
-  * `screenshots/06-virtual-wifi-config.png`
-  * `screenshots/16-vlan-segmentation.png`
+### 9. QoS
 
----
+The configuration contains Mangle packet/connection marks, PCQ queue types, and Queue Tree entries for LAN traffic. Treat these as lab settings until counters and real throughput tests confirm the intended upload/download direction and limits.
 
-### Stage 5: Captive Portal / Hotspot Deployment
+Relevant screenshots: `screenshots/11-firewall-mangle-marks.png`, `screenshots/17-qos-queue-tree-pcq.png`.
 
-Deployed a captive portal authentication service (`hotspot1`) on `bridge-LAN` using `login.lab.local` and enforced a `2M/5M` (upload/download) per-user bandwidth limit via `prof-Standard-User`.
+### 10. WireGuard remote access
+
+The router has a WireGuard interface named `wg-Server`, UDP listen port `13231`, MTU `1420`, and a peer address of `10.10.10.2/32`. The router tunnel address is `10.10.10.1/29`.
+
+The sanitized export does not contain a usable peer key. Replace the placeholder with the client public key. The mobile WebFig screenshot documents access through the tunnel; it does not imply that HTTP should be exposed on the WAN.
+
+Relevant screenshots: `screenshots/18-vpn-wireguard-server.png`, `19-vpn-wireguard-firewall.png`, `20-vpn-wireguard-client-webfig.jpg`.
+
+## Verification
+
+Run these commands in the RouterOS terminal and review the output:
 
 ```routeros
-/ip hotspot profile
-add dns-name=login.lab.local hotspot-address=192.168.10.1 name=hsprof1
-
-/ip hotspot user profile
-add address-pool=dhcp_pool0 name=prof-Standard-User rate-limit=2M/5M
-
-/ip hotspot
-add address-pool=dhcp_pool0 disabled=no interface=bridge-LAN name=hotspot1 profile=hsprof1
-
-/ip hotspot user
-add name=admin
-add name=<HOTSPOT_USER> profile=prof-Standard-User server=hotspot1
+/interface print
+/interface bridge port print
+/ip address print
+/ip dhcp-client print
+/ip dhcp-server print
+/ip dhcp-server lease print
+/ip firewall nat print stats
+/ip firewall filter print stats
+/ip firewall mangle print stats
+/queue tree print stats
+/interface wireguard print
+/interface wireguard peers print detail
+/ip service print
 ```
 
-* **Verification Screenshots:**
-  * `screenshots/07-hotspot-server.png`
-  * `screenshots/08-hotspot-user-profiles.png`
-  * `screenshots/09-hotspot-users.png`
+Test client connectivity separately:
+1. Confirm the WAN DHCP client receives an address.
+2. Ping a public IP from the router.
+3. Confirm LAN and guest clients receive addresses from the expected pools.
+4. Test DNS resolution from each client network.
+5. Confirm the WireGuard peer handshake and tunnel reachability.
+6. Test firewall behavior from both trusted and untrusted networks.
 
----
+## Security notes and limitations
 
-### Stage 6: Stateful Firewall Filter Rules (`input` Chain)
+- Removing a file from the latest commit does **not** remove it from Git history. If a secret or identifying value was committed, rotate/revoke it where applicable and rewrite repository history before considering it purged.
+- The duplicate configuration file formerly stored in `screenshots/` should not be used; the canonical configuration belongs under `configs/`.
+- Screenshots containing account names, user lists, device identifiers, public IPs, or keys should be redacted or replaced before public release. In particular, review screenshots 09, 15, and 20.
+- A WireGuard public key is not a private key, but this repository uses a placeholder to minimize unnecessary identifiers.
+- This lab has not been independently validated on a live CHR instance after sanitization. Import into a disposable VM first and keep console access available.
 
-Hardened the router control plane using a default-deny policy on `ether1-Uplink` while permitting established/related sessions, WireGuard handshakes (`UDP/13231`), and WebFig management exclusively over the VPN interface (`wg-Server`).
+## Future work
 
-```routeros
-/ip firewall filter
-add action=accept chain=input comment="Accept Established & Related (Input)" connection-state=established,related
-add action=drop chain=input comment="Drop Invalid Packets (Input)" connection-state=invalid
-add action=accept chain=input comment="Allow WireGuard" dst-port=13231 in-interface=ether1-Uplink protocol=udp
-add action=accept chain=input comment="Allow WebFig from WireGuard" dst-port=80 in-interface=wg-Server protocol=tcp
-add action=drop chain=input comment="Drop All Unsolicited WAN Traffic" in-interface=ether1-Uplink
-```
-
-* **Verification Screenshot:** `screenshots/12-firewall-filter-security.png`
-
----
-
-### Stage 7: Layer 7 Application & Content Filtering
-
-Configured regular expression pattern matching (`L7-Block-Social`) to inspect forwarded traffic from `192.168.10.0/29` and drop requests targeting YouTube and Instagram.
-
-```routeros
-/ip firewall layer7-protocol
-add name=L7-Block-Social regexp="^.+(youtube.com|instagram.com).*\$"
-
-/ip firewall filter
-add action=drop chain=forward comment="Block YouTube & Instagram via Layer 7" \
-  layer7-protocol=L7-Block-Social src-address=192.168.10.0/29
-```
-
-* **Verification Screenshot:** `screenshots/13-firewall-layer7-filter.png`
-
----
-
-### Stage 8: Router Hardening & Management Service Restriction
-
-Disabled unencrypted legacy services (`ftp`, `telnet`), restricted Winbox administrative access to the `192.168.32.0/24` management subnet, and hardened system user access.
-
-```routeros
-/ip service
-set ftp disabled=yes
-set telnet disabled=yes
-set winbox available-from=192.168.32.0/24
-```
-
-* **Verification Screenshots:**
-  * `screenshots/14-ip-services-hardening.png`
-  * `screenshots/15-system-users-hardening.png`
-
----
-
-### Stage 9: Traffic Classification & QoS (Mangle, PCQ & Queue Tree)
-
-Classified LAN connections and directional packets in the Mangle facility, then applied **Per Connection Queue (PCQ)** classifiers inside a hierarchical **Queue Tree** to enforce fair per-client bandwidth distribution (`5M` down / `2M` up per host within `10M` / `4M` total ceilings).
-
-```routeros
-/ip firewall mangle
-add action=mark-connection chain=prerouting comment="Mark LAN Connections" \
-  in-interface=bridge-LAN new-connection-mark=LAN-Conn-Mark src-address=192.168.10.0/29
-add action=mark-packet chain=postrouting comment="Mark LAN Download Packets" \
-  connection-mark=LAN-Conn-Mark new-packet-mark=LAN-Download-Pkt out-interface=bridge-LAN passthrough=no
-add action=mark-packet chain=prerouting comment="Mark LAN Upload Packets" \
-  connection-mark=LAN-Conn-Mark in-interface=bridge-LAN new-packet-mark=LAN-Upload-Pkt passthrough=no
-
-/queue type
-add kind=pcq name=pcq-download-custom pcq-classifier=dst-address pcq-rate=5M
-add kind=pcq name=pcq-upload-custom pcq-classifier=src-address pcq-rate=2M
-
-/queue tree
-add max-limit=10M name=Total-LAN-Download packet-mark=LAN-Download-Pkt parent=bridge-LAN queue=pcq-download-custom
-add max-limit=4M name=Total-LAN-Upload packet-mark=LAN-Upload-Pkt parent=ether1-Uplink queue=pcq-upload-custom
-```
-
-* **Verification Screenshots:**
-  * `screenshots/11-firewall-mangle-marks.png`
-  * `screenshots/17-qos-queue-tree-pcq.png`
-
----
-
-### Stage 10: Remote Access VPN & Secure WebFig Management (WireGuard)
-
-Deployed a **WireGuard** VPN server (`wg-Server`) on RouterOS v7.24.8 to provide encrypted remote management from an iOS client (`10.10.10.2/32`) without exposing HTTP or Winbox directly to the WAN interface.
-
-#### Tunnel Specifications
-
-| Parameter | Value | Description |
-| :--- | :--- | :--- |
-| **Interface Name** | `wg-Server` | Virtual WireGuard tunnel interface |
-| **Listen Port** | `13231/UDP` | Custom UDP port exposed on `ether1-Uplink` |
-| **MTU** | `1420` | Optimized tunnel MTU to prevent packet fragmentation |
-| **VPN Subnet** | `10.10.10.0/29` | Dedicated point-to-multipoint VPN network |
-| **Router Tunnel IP** | `10.10.10.1/29` | Internal gateway address inside the VPN tunnel |
-| **iOS Peer IP** | `10.10.10.2/32` | Allowed static IP for the mobile peer (`peer1`) |
-
-#### Configuration
-
-```routeros
-/interface wireguard
-add listen-port=13231 mtu=1420 name=wg-Server
-
-/interface wireguard peers
-add allowed-address=10.10.10.2/32 comment=iPhone interface=wg-Server name=peer1 \
-  public-key="<CLIENT_PUBLIC_KEY>"
-
-/ip address
-add address=10.10.10.1/29 comment="WireGuard VPN Subnet (/29)" interface=wg-Server network=10.10.10.0
-
-/ip service
-enable www
-```
-
-#### Verification Summary
-
-* **Cryptographic Handshake:** Confirmed active WireGuard peer session (`last-handshake < 30s`) and bidirectional `Rx/Tx` traffic counters in `/interface wireguard peers`.
-* **Tunnel Reachability:** Verified end-to-end ICMP connectivity from the router terminal (`/ping 10.10.10.2`).
-* **Encrypted WebFig Access:** Accessed the RouterOS WebFig dashboard via `http://10.10.10.1` in Safari on iOS through the WireGuard tunnel while external WAN access remained blocked.
-
-* **Verification Screenshots:**
-  * `screenshots/18-vpn-wireguard-server.png`
-  * `screenshots/19-vpn-wireguard-firewall.png`
-  * `screenshots/20-vpn-wireguard-client-webfig.jpg`
-
----
-
-## Future Roadmap & Lab Extensions
-
-* Add `forward` chain rules to explicitly isolate `vlan10-Guest` (`192.168.20.0/29`) from `bridge-LAN` (`192.168.10.0/29`)
-* Extend Layer 7 filtering and PCQ Queue Tree policies to cover the guest VLAN subnet
-* Replace the default `admin` account with custom RBAC user groups (`full` vs. `read-only` operator)
-* Configure NTP time synchronization, SNMPv2c monitoring, and scheduled configuration backup scripts
-
----
+- Implement and test bridge VLAN filtering, VLAN membership, PVID, and ingress filtering with a documented tagged/untagged switch topology.
+- Add explicit guest-to-LAN and guest-to-management firewall isolation.
+- Correct and validate DNS forwarding and input-chain DHCP/DNS permissions.
+- Separate Hotspot client addressing from the ordinary DHCP pool.
+- Validate QoS packet marking and queue direction with live counters.
+- Replace the Layer 7 experiment with a modern policy appropriate to the actual network requirements.
+- Review SSH, WebFig TLS, user groups, backups, NTP, and monitoring.
 
 ## Author
 
-**Morteza Akbari** — Network & IT Infrastructure Technician
+**Morteza Akbari** — IT & Network Infrastructure Lab
 
 GitHub: [@mortezaakbari2004](https://github.com/mortezaakbari2004)
