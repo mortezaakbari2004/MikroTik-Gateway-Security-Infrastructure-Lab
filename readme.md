@@ -1,69 +1,472 @@
-# MikroTik Gateway, Security & Infrastructure Lab
+# MikroTik Gateway Security Infrastructure Lab
 
-**Language:** English | [فارسی](readme_fa.md)
+![RouterOS](https://img.shields.io/badge/RouterOS-7.24.8-blue)
+![Platform](https://img.shields.io/badge/Platform-MikroTik%20CHR-orange)
+![Virtualization](https://img.shields.io/badge/Lab-VMware%20Workstation-informational)
+![License](https://img.shields.io/badge/License-Not%20specified-lightgrey)
 
-A practical MikroTik Cloud Hosted Router (CHR) lab built with **RouterOS 7.24.8** in **VMware Workstation Pro**. The project documents a small WAN/LAN gateway, DHCP, a Hotspot captive portal, a guest VLAN interface, basic firewall rules, PCQ/Queue Tree experiments, Wi-Fi security profiles, and remote administration through WireGuard.
+A practical MikroTik CHR lab demonstrating gateway services, network segmentation, firewall policy, bandwidth management, and WireGuard remote access using RouterOS 7.24.8.
 
-> **Accuracy note:** This repository documents a learning lab, not a production-ready or fully security-audited network. Some items are configuration experiments or templates. The limitations below are important: creating a VLAN interface alone does not provide complete Layer-2 VLAN isolation; Wi-Fi profiles do not create a physical wireless access point on CHR; and the current firewall rules do not implement complete inter-VLAN or guest isolation.
+**Language:** **English** | [فارسی](readme_fa.md)
 
-## Contents
+## Table of Contents
 
-- [Topology](#topology)
-- [Addressing](#addressing)
-- [Repository structure](#repository-structure)
-- [Requirements](#requirements)
-- [Implemented configuration](#implemented-configuration)
-- [Verification](#verification)
-- [Security notes and limitations](#security-notes-and-limitations)
-- [Future work](#future-work)
+1. [Overview](#1-overview)
+2. [Key Features](#2-key-features)
+3. [Network Topology](#3-network-topology)
+4. [Lab Environment and Prerequisites](#4-lab-environment-and-prerequisites)
+5. [Implementation Guide](#5-implementation-guide)
+6. [Verification and Testing](#6-verification-and-testing)
+7. [Security Considerations](#7-security-considerations)
+8. [Known Limitations](#8-known-limitations)
+9. [Future Improvements](#9-future-improvements)
+10. [Repository Structure](#10-repository-structure)
+11. [Skills Demonstrated](#11-skills-demonstrated)
+12. [Author](#12-author)
+13. [License](#13-license)
 
-## Topology
+## 1. Overview
 
-The VMware screenshot shows two virtual network adapters: the WAN adapter uses VMware NAT and the second adapter connects to a LAN Segment. The CHR uses the first interface as its WAN uplink and the second as its LAN bridge port. WireGuard provides a separate routed management path for the mobile peer.
+This repository documents a virtual network infrastructure built around MikroTik Cloud Hosted Router (CHR). The lab is designed to practice the configuration and verification of common small-network gateway services in an isolated VMware environment.
 
-```text
-                 Internet
-                    |
-             VMware NAT network
-                    |
-             ether1-Uplink
-                    |
-          +---------+----------+
-          |    MikroTik CHR    |
-          |   RouterOS 7.24.8  |
-          |                    |
-          | bridge-LAN         |---- ether2-LAN
-          | 192.168.10.1/29    |       LAN Segment
-          |                    |
-          | vlan10-Guest       |       VLAN ID 10
-          | 192.168.20.1/29    |       (tagged traffic required)
-          |                    |
-          | wg-Server          |---- WireGuard mobile peer
-          | 10.10.10.1/29      |       10.10.10.2/32
-          +--------------------+
-```
+The work focuses on a WAN uplink, a bridged LAN, a guest VLAN, DHCP, NAT, Hotspot authentication, firewall controls, QoS, and a WireGuard tunnel for remote administration. Configuration examples are RouterOS CLI excerpts; adapt interface names and addressing before applying them to another environment.
 
-## Addressing
+## 2. Key Features
 
-| Interface / network | Addressing | Purpose |
+- WAN uplink using a DHCP client.
+- LAN bridge and DHCP address assignment.
+- Guest network on VLAN ID 10, with inter-network isolation tested in the lab.
+- Source NAT (masquerade) for outbound connectivity.
+- Hotspot service with a user bandwidth profile.
+- Firewall filtering and TLS-host-based blocking of the Digikala domain.
+- PCQ and Queue Tree bandwidth management.
+- WireGuard remote-access tunnel.
+- Router management through Winbox and WebFig, with SSH and Telnet disabled in the tested setup.
+
+## 3. Network Topology
+
+![Virtual network adapters in VMware Workstation](screenshots/01-vmware-network-adapters.png)
+
+*Figure 1 — VMware virtual adapters used for the WAN and internal lab network.*
+
+~~~text
+                    Internet
+                       |
+                VMware NAT Network
+                       |
+                 ether1-Uplink
+                       |
+              +-------------------+
+              |    MikroTik CHR   |
+              |  RouterOS 7.24.8  |
+              |                   |
+              | bridge-LAN        |---- ether2-LAN
+              | 192.168.10.1/29   |     LAN clients / Hotspot
+              |                   |
+              | vlan10-Guest      |     VLAN ID 10
+              | 192.168.20.1/29   |     Guest clients
+              |                   |
+              | wg-Server         |---- WireGuard client
+              | 10.10.10.1/29     |     10.10.10.2/32
+              +-------------------+
+~~~
+
+### Addressing plan
+
+| Segment / interface | Address or assignment | Role |
 |---|---|---|
-| `ether1-Uplink` | DHCP client | WAN uplink through VMware NAT |
-| `bridge-LAN` | `192.168.10.1/29` | Internal LAN gateway |
-| `vlan10-Guest` | `192.168.20.1/29` | VLAN interface, VLAN ID 10 |
-| `wg-Server` | `10.10.10.1/29` | WireGuard tunnel gateway |
-| WireGuard peer | `10.10.10.2/32` | Mobile client address |
+| **ether1-Uplink** | DHCP client | WAN uplink |
+| **bridge-LAN** | 192.168.10.1/29 | LAN gateway and Hotspot |
+| **vlan10-Guest** | 192.168.20.1/29, VLAN 10 | Guest gateway |
+| **wg-Server** | 10.10.10.1/29, UDP 13231 | WireGuard gateway |
+| WireGuard client | 10.10.10.2/32 | Remote client |
 
-DHCP pools currently defined:
-- LAN: `192.168.10.2–192.168.10.6`
-- Guest VLAN: `192.168.20.2–192.168.20.6`
+The lab uses small /29 subnets to keep the virtual addressing plan compact. Guest traffic is carried as tagged traffic on the lab link; the switch or virtual network connected to that link must be configured accordingly.
 
-## Repository structure
+![WAN DHCP client status](screenshots/02-wan-dhcp-client.png)
 
-```text
+*Figure 2 — DHCP client configuration/status on the WAN interface.*
+
+![WAN connectivity verification](screenshots/03-wan-ping-verification.png)
+
+*Figure 3 — Router-side connectivity test to an external IP address.*
+
+![LAN bridge ports](screenshots/04-lan-bridge-ports.png)
+
+*Figure 4 — LAN interface membership in the bridge.*
+
+![LAN IP and DHCP configuration](screenshots/05-lan-ip-dhcp-server.png)
+
+*Figure 5 — LAN gateway addressing and DHCP service.*
+
+## 4. Lab Environment and Prerequisites
+
+| Component | Lab value |
+|---|---|
+| Router platform | MikroTik Cloud Hosted Router (CHR) |
+| RouterOS | 7.24.8 |
+| Hypervisor | VMware Workstation Pro |
+| WAN virtual network | VMware NAT |
+| LAN virtual network | VMware LAN Segment / equivalent isolated segment |
+| Management tools | Winbox, WebFig, RouterOS Terminal |
+| VPN client | WireGuard client on iOS or another supported platform |
+
+CHR is a virtual router and does not provide a physical wireless radio. The Wi-Fi objects shown in the configuration are profiles/templates, not an operating wireless access point.
+
+![Wi-Fi security and configuration profiles](screenshots/06-virtual-wifi-config.png)
+
+*Figure 6 — Wireless security/configuration profiles retained as examples; CHR does not provide a physical radio.*
+
+## 5. Implementation Guide
+
+The following commands describe the intended lab configuration. They are focused excerpts, not a complete import script. Apply them in dependency order and check existing objects before adding duplicates.
+
+### 5.1 WAN and LAN interfaces
+
+**Purpose:** Establish the upstream DHCP connection and create the internal LAN bridge.
+
+~~~routeros
+/interface ethernet
+set [find default-name=ether1] name=ether1-Uplink
+set [find default-name=ether2] name=ether2-LAN
+
+/interface bridge
+add name=bridge-LAN
+
+/interface bridge port
+add bridge=bridge-LAN interface=ether2-LAN
+
+/ip dhcp-client
+add interface=ether1-Uplink add-default-route=yes use-peer-dns=no disabled=no
+
+/ip address
+add address=192.168.10.1/29 interface=bridge-LAN
+~~~
+
+- ether1-Uplink receives WAN addressing from the upstream VMware NAT network.
+- bridge-LAN provides a logical Layer 2 interface for the internal LAN.
+- 192.168.10.1/29 is the LAN default gateway.
+
+![WAN DHCP client](screenshots/02-wan-dhcp-client.png)
+
+*WAN interface receiving its address from the upstream DHCP service.*
+
+### 5.2 DHCP and DNS
+
+**Purpose:** Assign addresses to LAN and Guest clients and provide router-based DNS forwarding.
+
+~~~routeros
+/ip pool
+add name=pool-LAN ranges=192.168.10.2-192.168.10.6
+add name=pool-Guest ranges=192.168.20.2-192.168.20.6
+
+/ip dhcp-server
+add name=dhcp-LAN interface=bridge-LAN address-pool=pool-LAN disabled=no
+add name=dhcp-Guest interface=vlan10-Guest address-pool=pool-Guest disabled=no
+
+/ip dhcp-server network
+add address=192.168.10.0/29 gateway=192.168.10.1 dns-server=192.168.10.1
+add address=192.168.20.0/29 gateway=192.168.20.1 dns-server=192.168.20.1
+
+/ip dns
+set allow-remote-requests=yes servers=1.1.1.1,9.9.9.9
+~~~
+
+- Separate pools keep LAN and Guest address assignment distinct.
+- allow-remote-requests=yes enables the router to answer client DNS requests; firewall rules must restrict DNS access to trusted lab interfaces.
+- The upstream resolver addresses above are examples and can be replaced with resolvers appropriate to the lab.
+
+![LAN addressing and DHCP](screenshots/05-lan-ip-dhcp-server.png)
+
+*LAN gateway and DHCP configuration in RouterOS.*
+
+### 5.3 VLAN 10 and Guest isolation
+
+**Purpose:** Carry the Guest network on VLAN ID 10 and prevent Guest clients from reaching the LAN subnet.
+
+~~~routeros
+/interface vlan
+add name=vlan10-Guest interface=bridge-LAN vlan-id=10
+
+/ip address
+add address=192.168.20.1/29 interface=vlan10-Guest
+
+/interface bridge
+set [find name=bridge-LAN] vlan-filtering=yes
+
+/interface bridge vlan
+add bridge=bridge-LAN vlan-ids=10 tagged=bridge-LAN,ether2-LAN
+
+/ip firewall filter
+add chain=forward action=drop src-address=192.168.20.0/29 \
+    dst-address=192.168.10.0/29 comment="Isolate Guest from LAN"
+~~~
+
+- The VLAN interface provides the Layer 3 gateway for Guest clients.
+- Bridge VLAN filtering and tagged-port membership are required for Layer 2 VLAN enforcement on the bridge.
+- The forward rule blocks routed Guest-to-LAN traffic. Keep DHCP/DNS and required Internet access rules in the correct order.
+
+![Guest VLAN configuration](screenshots/16-vlan-segmentation.png)
+
+*Guest VLAN interface and segmentation settings.*
+
+### 5.4 NAT and Internet sharing
+
+**Purpose:** Translate private source addresses when traffic exits through the WAN uplink.
+
+~~~routeros
+/ip firewall nat
+add chain=srcnat out-interface=ether1-Uplink action=masquerade \
+    comment="LAN and Guest outbound NAT"
+~~~
+
+The masquerade action uses the current WAN address, which is suitable for a DHCP-assigned uplink.
+
+![NAT masquerade rule](screenshots/10-firewall-nat-masquerade.png)
+
+*Source NAT rule used for outbound connectivity.*
+
+### 5.5 Hotspot
+
+**Purpose:** Require client authentication on the LAN Hotspot network and apply a per-user rate limit.
+
+~~~routeros
+/ip hotspot profile
+add name=hsprof-LAN hotspot-address=192.168.10.1 \
+    dns-name=login.lab.local
+
+/ip hotspot user profile
+add name=prof-Standard-User rate-limit=2M/5M
+
+/ip hotspot
+add name=hotspot-LAN interface=bridge-LAN \
+    address-pool=pool-LAN profile=hsprof-LAN disabled=no
+
+/ip hotspot user
+add name=lab-user profile=prof-Standard-User
+~~~
+
+Replace lab-user with a lab-only account and set its password interactively; do not store real credentials in the repository. RouterOS Hotspot rate-limit uses the client upload/download rate format.
+
+![Hotspot server](screenshots/07-hotspot-server.png)
+
+*Hotspot service configured on the LAN bridge.*
+
+![Hotspot user profile](screenshots/08-hotspot-user-profiles.png)
+
+*Per-user Hotspot bandwidth profile.*
+
+![Hotspot user list](screenshots/09-hotspot-users.png)
+
+*Hotspot account configuration. Ensure usernames and other account identifiers are blurred before public release.*
+
+### 5.6 Firewall and domain filtering
+
+**Purpose:** Protect router input, permit required WireGuard traffic, restrict management access, and block the tested Digikala hostname.
+
+~~~routeros
+/ip firewall filter
+add chain=input action=accept connection-state=established,related
+add chain=input action=drop connection-state=invalid
+add chain=input action=accept in-interface=ether1-Uplink \
+    protocol=udp dst-port=13231 comment="WireGuard"
+add chain=input action=accept in-interface=wg-Server \
+    protocol=tcp dst-port=80 comment="WebFig over WireGuard"
+add chain=input action=drop in-interface=ether1-Uplink \
+    comment="Drop unsolicited WAN input"
+
+/ip firewall filter
+add chain=forward action=drop protocol=tcp dst-port=443 \
+    tls-host=digikala.com comment="Block Digikala"
+add chain=forward action=drop protocol=tcp dst-port=443 \
+    tls-host=*.digikala.com comment="Block Digikala subdomains"
+~~~
+
+- Input rules protect services hosted by the router; forward rules control traffic passing through it.
+- TLS-host matching depends on the hostname being visible in the TLS handshake. It is not a universal URL/content filter.
+- The tested policy blocks Digikala; Instagram and YouTube are not intended to be blocked by the final policy.
+
+![Firewall filter rules](screenshots/12-firewall-filter-security.png)
+
+*RouterOS firewall filter rules for input and forwarded traffic.*
+
+**Legacy Layer 7 screenshot:** screenshots/13-firewall-layer7-filter.png is not used as evidence for the final Digikala-only policy because the earlier social-media Layer 7 experiment is not the final filtering design.
+
+### 5.7 Management service hardening
+
+**Purpose:** Keep management services limited to the intended administration paths.
+
+~~~routeros
+/ip service
+set ftp disabled=yes
+set telnet disabled=yes
+set ssh disabled=yes
+set winbox address=192.168.10.0/29
+set www address=10.10.10.0/29
+~~~
+
+The tested lab uses Winbox and WebFig for administration, with remote WebFig access through WireGuard. Confirm that the allowed address ranges match the actual management path before applying service restrictions, and retain console access during changes.
+
+![IP service settings](screenshots/14-ip-services-hardening.png)
+
+*Management service availability and access restrictions.*
+
+![Router user configuration](screenshots/15-system-users-hardening.png)
+
+*Router user and access configuration. Blur usernames and other account identifiers before public release.*
+
+### 5.8 QoS: Mangle, PCQ and Queue Tree
+
+**Purpose:** Mark LAN traffic and apply aggregate and per-host bandwidth limits.
+
+~~~routeros
+/ip firewall mangle
+add chain=forward src-address=192.168.10.0/29 \
+    action=mark-connection new-connection-mark=LAN-Conn passthrough=yes
+add chain=forward connection-mark=LAN-Conn in-interface=bridge-LAN \
+    action=mark-packet new-packet-mark=LAN-Upload passthrough=no
+add chain=forward connection-mark=LAN-Conn out-interface=bridge-LAN \
+    action=mark-packet new-packet-mark=LAN-Download passthrough=no
+
+/queue type
+add name=pcq-download-custom kind=pcq \
+    pcq-classifier=dst-address pcq-rate=5M
+add name=pcq-upload-custom kind=pcq \
+    pcq-classifier=src-address pcq-rate=2M
+
+/queue tree
+add name=Total-LAN-Download parent=bridge-LAN \
+    packet-mark=LAN-Download max-limit=10M queue=pcq-download-custom
+add name=Total-LAN-Upload parent=ether1-Uplink \
+    packet-mark=LAN-Upload max-limit=4M queue=pcq-upload-custom
+~~~
+
+Configured lab targets:
+
+| Queue | Limit |
+|---|---:|
+| Aggregate LAN download | 10 Mbps |
+| Aggregate LAN upload | 4 Mbps |
+| PCQ download rate per host | 5 Mbps |
+| PCQ upload rate per host | 2 Mbps |
+
+Queue direction and counters must be checked against the actual packet flow. FastTrack can bypass queue processing and must be considered when validating QoS.
+
+![Mangle packet and connection marks](screenshots/11-firewall-mangle-marks.png)
+
+*Packet and connection marking used by the queue configuration.*
+
+![Queue Tree and PCQ](screenshots/17-qos-queue-tree-pcq.png)
+
+*Queue Tree aggregate limits and PCQ queue types.*
+
+### 5.9 WireGuard remote access
+
+**Purpose:** Provide a routed tunnel for remote administration.
+
+~~~routeros
+/interface wireguard
+add name=wg-Server listen-port=13231 mtu=1420
+
+/ip address
+add address=10.10.10.1/29 interface=wg-Server
+
+/interface wireguard peers
+add interface=wg-Server public-key="<CLIENT_PUBLIC_KEY>" \
+    allowed-address=10.10.10.2/32 comment="Remote mobile client"
+~~~
+
+The peer public key is a placeholder. Generate and manage the private key on the client; never publish it. The mobile client uses 10.10.10.2/32, while the router uses 10.10.10.1/29.
+
+![WireGuard server interface](screenshots/18-vpn-wireguard-server.png)
+
+*WireGuard interface and tunnel parameters.*
+
+![WireGuard firewall rule](screenshots/19-vpn-wireguard-firewall.png)
+
+*Firewall permission for the WireGuard UDP listener and tunnel management path.*
+
+![WireGuard client accessing WebFig](screenshots/20-vpn-wireguard-client-webfig.jpg)
+
+*Mobile client accessing the router WebFig through the WireGuard tunnel. Blur endpoint addresses, QR codes, keys and account details before public release.*
+
+## 6. Verification and Testing
+
+Use the following commands to inspect the running configuration and counters.
+
+~~~routeros
+/interface print detail
+/interface bridge print detail
+/interface bridge port print
+/interface bridge vlan print
+/interface vlan print
+/ip address print
+/ip dhcp-client print detail
+/ip dhcp-server print
+/ip dhcp-server lease print
+/ip firewall filter print stats
+/ip firewall nat print stats
+/ip firewall mangle print stats
+/queue tree print stats
+/interface wireguard print
+/interface wireguard peers print detail
+/ip service print
+~~~
+
+### Test procedure
+
+| Test | Verification | Expected result |
+|---|---|---|
+| WAN | /ip dhcp-client print detail | WAN DHCP client is bound |
+| Internet | /ping 1.1.1.1 | Replies from an external IP |
+| LAN DHCP | /ip dhcp-server lease print | LAN client receives a LAN-pool address |
+| Guest DHCP | Check Guest client lease | Guest client receives a VLAN-pool address |
+| Guest isolation | Test access from Guest to LAN | LAN access is denied; permitted Internet access remains |
+| Hotspot | Connect a LAN client | Login page and authentication work |
+| Digikala filtering | Test the domain from a LAN client | Domain access is blocked by the configured rule |
+| Other web services | Test Instagram and YouTube | Not blocked by the final policy |
+| QoS | /queue tree print stats | Queue counters increase and limits are observed |
+| WireGuard | /interface wireguard peers print detail | Recent handshake and traffic counters |
+| Management | Connect through Winbox/WebFig | Access works only through allowed management paths |
+| Service hardening | /ip service print | SSH, Telnet and FTP disabled |
+
+The lab test results reported for this project were successful for WAN/LAN connectivity, Guest isolation, Digikala blocking, WireGuard connectivity and tunneled access, Hotspot authentication, management access, and QoS. Capture command output from the final configuration after the configuration file is updated.
+
+## 7. Security Considerations
+
+- Use unique credentials for router and Hotspot accounts.
+- Keep WireGuard private keys and client configuration files out of the repository.
+- Do not publish public WAN addresses, MAC addresses, serial numbers, system identifiers, usernames, passwords, or QR codes.
+- Restrict Winbox and WebFig to trusted management networks or the WireGuard tunnel.
+- Keep input and forward firewall policies separate and explicit.
+- Export sanitized configuration with hide-sensitive and inspect the resulting file before committing it.
+- Screenshots 09-hotspot-users.png, 15-system-users-hardening.png, and 20-vpn-wireguard-client-webfig.jpg require a final visual privacy review. Blur or recapture them if they expose account names, endpoint details, keys, QR codes, or identifiers.
+
+## 8. Known Limitations
+
+- CHR does not provide a physical wireless radio; the Wi-Fi screenshot documents profiles only.
+- TLS-host filtering is based on visible TLS hostname information. VPNs, alternate domains, encrypted ClientHello (ECH), and non-TLS traffic can limit its effectiveness.
+- VLAN isolation depends on correct bridge VLAN filtering, VLAN membership, port tagging/PVID, and firewall policy. A VLAN interface alone is not sufficient.
+- QoS results depend on packet-mark direction, queue parent interfaces, FastTrack settings, and actual traffic flow.
+- The lab uses virtual interfaces and VMware networking; physical switch behavior may differ.
+- This is an educational lab, not a production-ready security baseline.
+
+## 9. Future Improvements
+
+- Add a dedicated management VLAN and document its access policy.
+- Add monitoring, logging, and alerting.
+- Add scheduled encrypted configuration backups.
+- Document tagged/untagged switch ports and test VLAN behavior with multiple clients.
+- Add a repeatable test record with sanitized command output.
+- Review IPv6 firewall policy if IPv6 is enabled in the lab.
+
+## 10. Repository Structure
+
+~~~text
 MikroTik-Gateway-Security-Infrastructure-Lab/
+├── .gitignore
 ├── readme.md
 ├── readme_fa.md
-├── .gitignore
 ├── configs/
 │   └── mikrotik-chr-final-sanitized.rsc
 └── screenshots/
@@ -87,135 +490,26 @@ MikroTik-Gateway-Security-Infrastructure-Lab/
     ├── 18-vpn-wireguard-server.png
     ├── 19-vpn-wireguard-firewall.png
     └── 20-vpn-wireguard-client-webfig.jpg
-```
+~~~
 
-The configuration file is a sanitized reference export. The WireGuard peer public key is intentionally replaced with a placeholder. Replace it with the actual client public key before importing the peer entry. Never publish private keys, passwords, backup files, or unredacted exports.
+## 11. Skills Demonstrated
 
-## Requirements
+- MikroTik RouterOS CLI configuration and troubleshooting.
+- WAN/LAN gateway setup, DHCP, DNS and NAT.
+- VLAN interface configuration and network isolation concepts.
+- Firewall filtering and management-plane access control.
+- Hotspot deployment and user profile management.
+- PCQ, Mangle and Queue Tree configuration.
+- WireGuard VPN setup and remote administration.
+- VMware-based network lab design, verification and technical documentation.
 
-- VMware Workstation Pro
-- MikroTik CHR with RouterOS 7.24.8 (the documented lab version)
-- A WAN virtual adapter connected to VMware NAT
-- A second virtual adapter connected to the lab LAN Segment
-- Winbox or RouterOS terminal
-- A WireGuard client for remote tunnel testing
+## 12. Author
 
-## Implemented configuration
-
-### 1. Interfaces, bridge, and IP addressing
-
-The configuration names the WAN and LAN interfaces, adds the LAN interface to `bridge-LAN`, and assigns gateway addresses to the LAN, VLAN interface, and WireGuard interface.
-
-Relevant screenshot: `screenshots/01-vmware-network-adapters.png`, `04-lan-bridge-ports.png`.
-
-### 2. DHCP and DNS
-
-Two DHCP pools and servers are present: one for the LAN bridge and one for the VLAN interface. The exported DNS setting points to the router address. DNS forwarding and firewall permissions should be validated on the running router before relying on client name resolution.
-
-Relevant screenshot: `screenshots/05-lan-ip-dhcp-server.png`.
-
-### 3. WAN NAT
-
-A source NAT masquerade rule translates outbound traffic leaving `ether1-Uplink`.
-
-Relevant screenshot: `screenshots/10-firewall-nat-masquerade.png`.
-
-### 4. VLAN and Wi-Fi profiles
-
-The export creates `vlan10-Guest` with VLAN ID 10 on `bridge-LAN`. It also defines WPA2/WPA3 wireless security and Wi-Fi configuration profiles.
-
-**Important:** The export does not include bridge VLAN filtering, a bridge VLAN membership table, or port PVID/ingress-filtering settings. Therefore, this must not be described as fully enforced VLAN segmentation. The Wi-Fi objects are configuration profiles only; CHR does not provide a physical wireless radio.
-
-Relevant screenshots: `screenshots/06-virtual-wifi-config.png`, `screenshots/16-vlan-segmentation.png`.
-
-### 5. Hotspot
-
-A Hotspot server is configured on `bridge-LAN`, using the `login.lab.local` DNS name and a per-user rate-limit profile.
-
-Relevant screenshots: `screenshots/07-hotspot-server.png`, `08-hotspot-user-profiles.png`, `09-hotspot-users.png`.
-
-### 6. Firewall
-
-The current export contains input rules for established/related traffic, invalid packets, the WireGuard UDP listener, WebFig over the WireGuard interface, and unsolicited WAN traffic. A Layer 7 forward rule is also present in the original lab configuration.
-
-These rules are not a complete production firewall: LAN DHCP/DNS allowances, a final input drop policy, and explicit guest-to-LAN isolation must be reviewed and tested before deployment.
-
-Relevant screenshots: `screenshots/12-firewall-filter-security.png`, `screenshots/19-vpn-wireguard-firewall.png`.
-
-### 7. Layer 7 experiment
-
-The repository includes a Layer 7 pattern intended to match social-media hostnames. It is retained as a learning experiment, not a dependable content-control feature. Modern HTTPS, encrypted DNS, and QUIC can prevent reliable hostname inspection, and Layer 7 matching can impose significant CPU and connection-tracking overhead.
-
-Relevant screenshot: `screenshots/13-firewall-layer7-filter.png`.
-
-### 8. Service hardening
-
-The export disables FTP and Telnet and restricts Winbox to an address range. Verify that the allowed range matches an actually configured trusted management network before applying the configuration; otherwise, administrative access may be blocked. SSH and WebFig exposure should also be reviewed.
-
-Relevant screenshot: `screenshots/14-ip-services-hardening.png`, `screenshots/15-system-users-hardening.png`.
-
-### 9. QoS
-
-The configuration contains Mangle packet/connection marks, PCQ queue types, and Queue Tree entries for LAN traffic. Treat these as lab settings until counters and real throughput tests confirm the intended upload/download direction and limits.
-
-Relevant screenshots: `screenshots/11-firewall-mangle-marks.png`, `screenshots/17-qos-queue-tree-pcq.png`.
-
-### 10. WireGuard remote access
-
-The router has a WireGuard interface named `wg-Server`, UDP listen port `13231`, MTU `1420`, and a peer address of `10.10.10.2/32`. The router tunnel address is `10.10.10.1/29`.
-
-The sanitized export does not contain a usable peer key. Replace the placeholder with the client public key. The mobile WebFig screenshot documents access through the tunnel; it does not imply that HTTP should be exposed on the WAN.
-
-Relevant screenshots: `screenshots/18-vpn-wireguard-server.png`, `19-vpn-wireguard-firewall.png`, `20-vpn-wireguard-client-webfig.jpg`.
-
-## Verification
-
-Run these commands in the RouterOS terminal and review the output:
-
-```routeros
-/interface print
-/interface bridge port print
-/ip address print
-/ip dhcp-client print
-/ip dhcp-server print
-/ip dhcp-server lease print
-/ip firewall nat print stats
-/ip firewall filter print stats
-/ip firewall mangle print stats
-/queue tree print stats
-/interface wireguard print
-/interface wireguard peers print detail
-/ip service print
-```
-
-Test client connectivity separately:
-1. Confirm the WAN DHCP client receives an address.
-2. Ping a public IP from the router.
-3. Confirm LAN and guest clients receive addresses from the expected pools.
-4. Test DNS resolution from each client network.
-5. Confirm the WireGuard peer handshake and tunnel reachability.
-6. Test firewall behavior from both trusted and untrusted networks.
-
-## Security notes and limitations
-
-- Removing a file from the latest commit does **not** remove it from Git history. If a secret or identifying value was committed, rotate/revoke it where applicable and rewrite repository history before considering it purged.
-- The duplicate configuration file formerly stored in `screenshots/` should not be used; the canonical configuration belongs under `configs/`.
-- Screenshots containing account names, user lists, device identifiers, public IPs, or keys should be redacted or replaced before public release. In particular, review screenshots 09, 15, and 20.
-- A WireGuard public key is not a private key, but this repository uses a placeholder to minimize unnecessary identifiers.
-- This lab has not been independently validated on a live CHR instance after sanitization. Import into a disposable VM first and keep console access available.
-
-## Future work
-
-- Implement and test bridge VLAN filtering, VLAN membership, PVID, and ingress filtering with a documented tagged/untagged switch topology.
-- Add explicit guest-to-LAN and guest-to-management firewall isolation.
-- Correct and validate DNS forwarding and input-chain DHCP/DNS permissions.
-- Separate Hotspot client addressing from the ordinary DHCP pool.
-- Validate QoS packet marking and queue direction with live counters.
-- Replace the Layer 7 experiment with a modern policy appropriate to the actual network requirements.
-- Review SSH, WebFig TLS, user groups, backups, NTP, and monitoring.
-
-## Author
-
-**Morteza Akbari** — IT & Network Infrastructure Lab
+**Morteza Akbari**  
+Junior Network Technician | IT Infrastructure
 
 GitHub: [@mortezaakbari2004](https://github.com/mortezaakbari2004)
+
+## 13. License
+
+No LICENSE file is currently included in this repository. Unless a license is added, the repository should be treated as having no explicit open-source reuse permission.
