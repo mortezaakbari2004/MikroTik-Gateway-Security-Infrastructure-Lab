@@ -1,6 +1,6 @@
 <div dir="rtl">
 
-🌐 **زبان / Language:** [English](README.md) | **فارسی**
+🌐 **زبان / Language:** [English](readme.md) | **فارسی**
 
 # آزمایشگاه امنیت، زیرساخت و دروازه شبکه میکروتیک (RouterOS v7)
 
