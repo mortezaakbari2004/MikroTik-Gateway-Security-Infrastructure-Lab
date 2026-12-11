@@ -1,4 +1,4 @@
-🌐 **Language / زبان:** **English** | [فارسی](README.fa.md)
+🌐 **Language / زبان:** **English** | [فارسی](readme_fa.md)
 
 # MikroTik Gateway, Security & Infrastructure Lab
 
