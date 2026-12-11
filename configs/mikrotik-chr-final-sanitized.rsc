@@ -1,5 +1,7 @@
-# 2026-12-11 12:15:16 by RouterOS 7.24.8
-# system id = [REDACTED_SYSTEM_ID]
+# Sanitized RouterOS 7.24.8 CHR export
+# Review all placeholders and lab-specific settings before importing.
+# Export with: /export hide-sensitive
+# The WireGuard peer public key is intentionally omitted.
 #
 /interface bridge
 add name=bridge-LAN
@@ -7,7 +9,6 @@ add name=bridge-LAN
 set [ find default-name=ether1 ] comment="Uplink to Host/Internet" \
     disable-running-check=no name=ether1-Uplink
 set [ find default-name=ether2 ] disable-running-check=no name=ether2-LAN
-set [ find default-name=ether3 ] disable-running-check=no name=ether3-Mgmt
 /interface wireguard
 add listen-port=13231 mtu=1420 name=wg-Server
 /interface vlan
@@ -33,19 +34,19 @@ add kind=pcq name=pcq-upload-custom pcq-classifier=src-address pcq-rate=2M
 /queue tree
 add max-limit=10M name=Total-LAN-Download packet-mark=LAN-Download-Pkt \
     parent=bridge-LAN queue=pcq-download-custom
-add max-limit=4M name=Total-LAN-Upload packet-mark=LAN-Upload-Pkt parent=\
-    ether1-Uplink queue=pcq-upload-custom
+add max-limit=4M name=Total-LAN-Upload packet-mark=LAN-Upload-Pkt \
+    parent=ether1-Uplink queue=pcq-upload-custom
 /interface bridge port
 add bridge=bridge-LAN interface=ether2-LAN
 /interface wireguard peers
-add allowed-address=10.10.10.2/32 comment=iPhone interface=wg-Server name=\
-    peer1 public-key="tKJxo0bcXEziYST+yu+RtIxbrhXankXZLtFOyqFVojg="
+add allowed-address=10.10.10.2/32 comment=iPhone interface=wg-Server \
+    name=peer1 public-key="<CLIENT_PUBLIC_KEY>"
 /ip address
 add address=192.168.10.1/29 interface=bridge-LAN network=192.168.10.0
-add address=192.168.20.1/29 comment=VLAN interface=vlan10-Guest network=\
-    192.168.20.0
-add address=10.10.10.1/29 comment="WireGuard VPN Subnet (/29)" interface=\
-    wg-Server network=10.10.10.0
+add address=192.168.20.1/29 comment=VLAN interface=vlan10-Guest \
+    network=192.168.20.0
+add address=10.10.10.1/29 comment="WireGuard VPN Subnet (/29)" \
+    interface=wg-Server network=10.10.10.0
 /ip dhcp-client
 add interface=ether1-Uplink name=ether1-Uplink
 /ip dhcp-server
@@ -65,22 +66,22 @@ add action=drop chain=input comment="Drop Invalid Packets (Input)" \
     connection-state=invalid
 add action=accept chain=input comment="Allow WireGuard" dst-port=13231 \
     in-interface=ether1-Uplink protocol=udp
-add action=accept chain=input comment="Allow WebFig from WireGuard" dst-port=\
-    80 in-interface=wg-Server protocol=tcp
+add action=accept chain=input comment="Allow WebFig from WireGuard" dst-port=80 \
+    in-interface=wg-Server protocol=tcp
 add action=drop chain=input comment="Drop All Unsolicited WAN Traffic" \
     in-interface=ether1-Uplink
 add action=drop chain=forward comment="Block YouTube & Instagram via Layer 7" \
     layer7-protocol=L7-Block-Social src-address=192.168.10.0/29
 /ip firewall mangle
 add action=mark-connection chain=prerouting comment="Mark LAN Connections" \
-    in-interface=bridge-LAN new-connection-mark=LAN-Conn-Mark src-address=\
-    192.168.10.0/29
+    in-interface=bridge-LAN new-connection-mark=LAN-Conn-Mark \
+    src-address=192.168.10.0/29
 add action=mark-packet chain=postrouting comment="Mark LAN Download Packets" \
     connection-mark=LAN-Conn-Mark new-packet-mark=LAN-Download-Pkt \
     out-interface=bridge-LAN passthrough=no
 add action=mark-packet chain=prerouting comment="Mark LAN Upload Packets" \
-    connection-mark=LAN-Conn-Mark in-interface=bridge-LAN new-packet-mark=\
-    LAN-Upload-Pkt passthrough=no
+    connection-mark=LAN-Conn-Mark in-interface=bridge-LAN \
+    new-packet-mark=LAN-Upload-Pkt passthrough=no
 /ip firewall nat
 add action=passthrough chain=unused-hs-chain comment=\
     "place hotspot rules here" disabled=yes
@@ -91,7 +92,8 @@ add address-pool=dhcp_pool0 disabled=no interface=bridge-LAN name=hotspot1 \
     profile=hsprof1
 /ip hotspot user
 add name="[REDACTED_HOTSPOT_ADMIN_USERNAME]"
-add name="[REDACTED_HOTSPOT_USER_USERNAME]" profile=prof-Standard-User server=hotspot1
+add name="[REDACTED_HOTSPOT_USER_USERNAME]" profile=prof-Standard-User \
+    server=hotspot1
 /ip service
 set ftp disabled=yes
 set telnet disabled=yes
